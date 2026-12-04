@@ -19,9 +19,11 @@ quote directly.
 > a small encoder reads the question and all 20 snippets together in **one pass** and marks every word keep or drop. There is no
 > text generation, so it is fast: **50 ms per question** (20 snippets, ~2,400 tokens) on a consumer-grade GPU (RTX 3090), 36 ms with mmBERT-small.
 
-> **One database retrieval per question, even at 4 hops.** Every result below uses a single retrieval: each question gets its
-> 20 snippets once, the chopper cuts them once, and Qwen3-14B answers once. There are no follow-up searches and no second
-> rounds, so a 4-hop question has to be chained from one cut.
+> **One cut per question, even at 4 hops.** Every MuSiQue result below uses MuSiQue's own 20 paragraphs per question: the
+> paragraph for every hop plus distractors chosen by MuSiQue, not passages from a retriever of ours, so first-stage recall is
+> 100% by construction and the numbers measure the cut and the answer only. The chopper cuts them once and Qwen3-14B answers
+> once. There are no follow-up searches and no second rounds, so a 4-hop question has to be chained from one cut. With a real
+> first-stage retriever: [MTEB HotpotQA below](#also-a-reranker-ranking-and-chopping-in-one-pass).
 
 ### A reranker that also gives you the chops
 
@@ -31,16 +33,16 @@ One model replaces both the reranker and the compressor. Full comparison: [below
 
 ### Qwen3-14B answering from full snippets or just short chops
 
-400 MuSiQue questions, 100 each at 1, 2, 3 and 4 hops, each with its own 20 retrieved snippets. Qwen3-14B (4-bit, no fine-tuning,
+400 MuSiQue questions, 100 each at 1, 2, 3 and 4 hops, each with MuSiQue's own 20 paragraphs (every hop's paragraph plus MuSiQue's distractors). Qwen3-14B (4-bit, no fine-tuning,
 no thinking mode) answers from the given text only; gpt-5.6-luna judges. Length = prompt tokens. Each score counts every correct
 answer, including those from incomplete chops; the number in brackets counts only questions whose chops kept every hop and the answer.
 
-<p align="center"><img src="figures/qwen_notes_table.svg" width="100%" alt="Qwen3-14B correct answers at 1/2/3/4 hops (complete chops only in brackets) and length. All snippets retrieved from the database: 2,620 tokens, 84/28/22/12. Chops from the chopper: 228 tokens, 83 (82) / 48 (44) / 45 (35) / 29 (21). Chops from Opus 5.5: 144 tokens, 90 (90) / 64 (60) / 55 (40) / 43 (30). Gold chops: 217 tokens, 86/63/52/37."></p>
+<p align="center"><img src="figures/qwen_notes_table.svg" width="100%" alt="Qwen3-14B correct answers at 1/2/3/4 hops (complete chops only in brackets) and length. All 20 MuSiQue paragraphs: 2,620 tokens, 84/28/22/12. Chops from the chopper: 228 tokens, 83 (82) / 48 (44) / 45 (35) / 29 (21). Chops from Opus 5.5: 144 tokens, 90 (90) / 64 (60) / 55 (40) / 43 (30). Gold chops: 217 tokens, 86/63/52/37."></p>
 
 ### Qwen3-14B: all snippets vs chops from the chopper vs chops from Opus 5.5
 
 Read each diagram like website traffic: questions flow left to right, and at every hop the ones whose fact the chops missed drop
-out; the last stage is Qwen3-14B answering correctly. Top: all 20 retrieved snippets. Middle: the chopper's chops. Bottom: Opus 5.5's chops.
+out; the last stage is Qwen3-14B answering correctly. Top: all 20 paragraphs. Middle: the chopper's chops. Bottom: Opus 5.5's chops.
 
 <p align="center"><img src="figures/qwen_sankey_1hop.svg" width="100%" alt="1-hop questions: Qwen3-14B correct 84% with all snippets, 83% with the chopper's chops, 90% with Opus's chops"></p>
 <p align="center"><img src="figures/qwen_sankey_2hop.svg" width="100%" alt="2-hop questions: Qwen3-14B correct 28% with all snippets, 48% with the chopper's chops, 64% with Opus's chops"></p>
@@ -147,7 +149,7 @@ question ─► retrieve 16 passages ─► 🔪 rank + chop in one pass ─► 
 | "nothing here": pools whose answer was deleted (8 languages, business documents) | asks to search again **67%** of the time, keeps 1.4% of the text |
 | ranking 16 passages (8-language holdout, 400 queries) | nDCG@10 **0.973**, vs bge-reranker-v2-m3 0.984 and Qwen3-Reranker-4B 0.986; 0.20 s like bge, 16× faster than Qwen-4B, chops included ([details](docs/DETAILS.md#the-chopper-as-a-reranker)) |
 | chopping time per lookup (RTX 3090) | **155 ms** (separate mmBERT) · **277 ms** (built into MiniCPM3-4B) |
-| 4-hop MuSiQue questions answered correctly by Qwen3-14B, one retrieval | **12% → 29%** with the chopper's chops instead of all 20 snippets (11× fewer tokens); with Opus 5.5's chops: 43% |
+| 4-hop MuSiQue questions answered correctly by Qwen3-14B, one cut of MuSiQue's 20 paragraphs | **12% → 29%** with the chopper's chops instead of all 20 snippets (11× fewer tokens); with Opus 5.5's chops: 43% |
 | Polish questions (PoQuAD, PolQA) answered correctly by Qwen3-14B | **85.6%** from the Polish chopper's chops (255 tokens) vs 85.2% from all 16 snippets (3,856 tokens) |
 | license | **MIT**: free for commercial use, weights and code. The closest alternatives, Provence and XProvence (Naver, sentence pruning + reranking), are CC BY-NC-ND 4.0: non-commercial only |
 

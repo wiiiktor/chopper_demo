@@ -617,7 +617,7 @@ released chopper went through it as stage 2 ([recipe](#reproduce-the-released-ch
 
 The chopper's KEEP head already says which passages matter, so the same pass can rank them. Relevance of a passage =
 mean p(KEEP) of its 16 most likely tokens (`Chopper.run(...).ranking()` / `Chopper.rerank()` in chopper-rag ≥ 0.1.4).
-Test: every 5th row of the holdout above (400 queries, 50 per language, 388 with at least one answer passage, 16
+Test: every 5th row of the holdout above (`final_mix/val/*_rrval_notag` in the dataset repo; 400 queries, 50 per language, 388 with at least one answer passage, 16
 passages each, no metadata tags), the released universal chopper (mmBERT-base) in one pass against three cross-encoders
 that score each (query, passage) pair separately. Gold = the passages holding the judged answer sentences.
 Script: `scripts/rr/chopper_as_reranker.py`.
@@ -809,7 +809,7 @@ headers, top 10. Their 4B row is therefore the nearest comparison for a 4B answe
 
 **How much of a reasoning chain survives the chopper?** Judged per hop count, not per benchmark: 100 MuSiQue dev questions each
 at 1, 2, 3 and 4 hops (1-hop = the natural first sub-question of a 2-hop question). Each question keeps MuSiQue's own 20
-paragraphs and gets **one retrieval**: the chopper cuts once and Qwen3-14B (4-bit, no fine-tuning) answers once from the chops
+paragraphs (every hop's paragraph is among them, so there is no retrieval step and first-stage recall is 100% by construction) and gets **one cut**: the chopper cuts once and Qwen3-14B (4-bit, no fine-tuning) answers once from the chops
 (exact quotes cut out of the snippets),
 judged by gpt-5.6-luna. A question survives hop *k* if the chops keep text from the paragraph stating hop *k*'s fact; then the
 answer itself must be in the chops. Scripts: `scripts/hopstudy/`. Interactive version:
@@ -1056,7 +1056,7 @@ weights_and_data:   # Hugging Face
   datasets: {repo: wiiiktor/chopper_demo, type: dataset}
 key_results:
   answer_in_kept: {mmbert_base_final: [0.55, 0.85, 0.69], mmbert_small: [0.47, 0.81, 0.74], minicpm3_slice: [0.47, 0.80, 0.69]}   # MuSiQue, HotpotQA, TriviaQA
-  hop_study_qwen3_14b_correct: {all_20_paragraphs: [84, 28, 22, 12], chopper_notes: [83, 48, 45, 29], opus_5_5_notes: [90, 64, 55, 43]}   # 1-4 hops, one retrieval
+  hop_study_qwen3_14b_correct: {all_20_paragraphs: [84, 28, 22, 12], chopper_notes: [83, 48, 45, 29], opus_5_5_notes: [90, 64, 55, 43]}   # 1-4 hops, MuSiQue's own 20 paragraphs, one cut
   musique_all_hops: {first_16: 0.62, plus_followup_question_search: 0.87}
   tool_call_loop_luna: {musique: 0.61, hotpotqa: 0.76, triviaqa: 0.74, first_16_only: [0.39, 0.78, 0.73]}
   memory_benchmarks: {rag: [0.51, 0.49], mmbert_chopper: [0.40, 0.43], note: "LoCoMo, LongMemEval-S; the 4B answering model is the limit", references: ["arXiv 2610.34073 (Memory Tax)", "arXiv 2610.26825 (MemT-1.0)"]}
