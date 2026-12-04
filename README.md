@@ -5,7 +5,7 @@
 </p>
 <p align="center"><em>70-second video: <a href="https://youtu.be/KMvmdXCEOJU">youtu.be/KMvmdXCEOJU</a></em></p>
 <p align="center"><b>Try it in your browser, nothing to install:</b> <a href="https://huggingface.co/spaces/wiiiktor/chopper">English demo</a> · <a href="https://huggingface.co/spaces/wiiiktor/chopper-pl">Polish demo</a><br><em>They run the recommended <b>base</b> chopper (0.31B) on your CPU, with <b>small</b> (0.14B) as a faster option.</em></p>
-<p align="center"><b>See it on real examples:</b> <a href="examples/chopper_vs_opus_20_examples_en.pdf">20 English questions, Chopper vs Opus 5.5 vs gold (PDF)</a></p>
+<p align="center"><b>See it on real examples:</b> <a href="examples/chopper_vs_opus_20_examples_en.pdf">20 English questions, Chopper vs Opus 5.5 vs gold (PDF)</a> · <b>Run it on a benchmark:</b> <a href="examples/hotpotqa_hn/">retriever + Chopper on MTEB HotpotQA, one script</a></p>
 
 > **Where this is going.** The standalone chopper is a first, practical step. The main idea is an **integrated chopper**: chopping built into the answering LLM itself, reading the model's own cache of the session instead of re-encoding the text in a second model, which should give the highest possible quality and speed. A proof of concept with MiniCPM3-4B is described [here](docs/DETAILS.md#a-host-with-latent-attention-minicpm3-4b).
 
@@ -75,6 +75,8 @@ uibk-embedding-v1, reranked; the board's best so far is gemini-embedding-001 at 
 0.972, RuBQReranking 0.816, HotpotQA-PLHardNegatives 0.757, StackOverflowDupQuestions 0.687.
 Lists of more than 50 candidates are ranked in rounds (blocks of 50, the best 25 of each read together, the best 10 read
 once more), because a relevance is relative to the passages read in the same pass: 0.835 → 0.876 on HotpotQAHardNegatives.
+**Run the whole two-stage pipeline yourself:** [examples/hotpotqa_hn](examples/hotpotqa_hn/) (one script; our first stage
+is shipped, or plug in BM25 or your own retriever: BM25 alone 0.585 → 0.793 with the chopper).
 
 ### Against other context compressors
 
@@ -199,7 +201,7 @@ print(result.ranking(top_k=5))                             # the same pass as a 
 
 How many passages to retrieve: 8–20 to chop, up to 50 to rerank in one pass, more in rounds ([guide](integrations/chopper-rag/README.md#how-many-passages-to-retrieve-top_k)).
 
-Framework examples: [integrations/chopper-rag](integrations/chopper-rag/README.md). Listed in the
+Framework examples: [integrations/chopper-rag](integrations/chopper-rag/README.md). Retriever + Chopper on a public benchmark: [examples/hotpotqa_hn](examples/hotpotqa_hn/). Listed in the
 [LangChain integrations](https://docs.langchain.com/oss/python/integrations/providers/all_providers) (ChopperCompressor). Or try the demo in this repo:
 
 ```bash

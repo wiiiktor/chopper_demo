@@ -662,6 +662,8 @@ best 25 of each read together, then the best 10 of those read together once more
 Re-reading the top 10 of short lists too lowered StackOverflowDupQuestions 0.688 → 0.636, so short lists are left as
 they were. Other splits tried (1-20 + 21-100, 1-32 + 33-96, four blocks of 50) scored 0.857-0.875. Scripts:
 `scripts/rr/uibk_first_stage.py` (first stage), `scripts/rr/hn_combo*.py` (rounds; paths are local). Results: embeddings-benchmark/results#850.
+**Clean reproduction:** [`examples/hotpotqa_hn/run.py`](../examples/hotpotqa_hn/) ships the first stage's top 100 and gives
+0.810 → 0.8756 with `chopper-rag` 0.1.11; with BM25 as the first stage, 0.585 → 0.793.
 
 #### Chopper vs XProvence, Provence and LLMLingua-2
 
