@@ -34,6 +34,22 @@ first-stage retriever): NDCG@10 0.835 in one ranking vs 0.876 in rounds. `rerank
 So in most pipelines you can drop the reranker: retrieve, then rank and chop in one call. Details and caveats:
 [DETAILS.md](https://github.com/wiiiktor/chopper_demo/blob/main/docs/DETAILS.md#the-chopper-as-a-reranker).
 
+**On MTEB** ([results#870](https://github.com/embeddings-benchmark/results/pull/870), merged 10 Dec 2026 after the MTEB
+maintainers reran the model and reproduced the scores; code in [mteb#5926](https://github.com/embeddings-benchmark/mteb/pull/5926)
+and [mteb#5974](https://github.com/embeddings-benchmark/mteb/pull/5974)). Rank among all models with a result on each task,
+as of 9 Dec 2026:
+
+| Task | Score | Rank |
+|---|---|---|
+| WikipediaRerankingMultilingual | **0.964** | **#1** of 249 |
+| RuBQReranking (Russian) | **0.816** | **#1** of 212 |
+| StackOverflowDupQuestions | **0.687** | **#1** of 200 |
+| VoyageMMarcoReranking (Japanese) | 0.766 | #4 of 201 |
+| SyntecReranking (French) | 0.840 | #49 of 151 |
+| AskUbuntuDupQuestions | 0.652 | #54 of 260 |
+| AlloprofReranking (French) | 0.738 | #67 of 201 |
+| T2Reranking (Chinese) | 0.668 | #72 of 235 |
+
 - Model: [huggingface.co/wiiiktor/chopper_mmbert](https://huggingface.co/wiiiktor/chopper_mmbert): `base` (0.31B, recommended) and `small` (0.14B); for Polish documents `base-pl` (since 0.1.9: the 0.15B chopper on OPI PIB's pl-ModernBERT-base, Apache 2.0; two-hop 56% vs 43% with the previous Polish model), `mmbert-base-pl` (the previous Polish default, 0.31B: better for mixed-language text and slightly better at ranking Polish passages) and `small-pl`
 - Code and demo: [github.com/wiiiktor/chopper_demo](https://github.com/wiiiktor/chopper_demo)
 

@@ -52,8 +52,10 @@ give 0.876. Details and the other splits we tried: [DETAILS.md](../../docs/DETAI
 ## Caveats
 
 - The chopper's training data includes HotpotQA's **train** split; this benchmark uses its test questions.
-- The two-stage result is submitted to MTEB ([results#850](https://github.com/embeddings-benchmark/results/pull/850))
-  but not on the leaderboard: the board does not list retriever + reranker pipelines under one name yet.
+- The two-stage result is not on the MTEB leaderboard: the board does not list retriever + reranker pipelines under one
+  name yet ([results#850](https://github.com/embeddings-benchmark/results/pull/850) was closed for that reason;
+  [mteb#5198](https://github.com/embeddings-benchmark/mteb/issues/5198) tracks it). The chopper alone is on the board:
+  [results#870](https://github.com/embeddings-benchmark/results/pull/870), #1 on three reranking tasks.
 - `uibk-embedding-v1_top100.json.gz` is the first stage of that submission, computed with
   [`scripts/rr/uibk_first_stage.py`](../../scripts/rr/uibk_first_stage.py) (exact ColBERT MaxSim over the whole
   corpus, ~1 h on an RTX 3090), so you can skip it.

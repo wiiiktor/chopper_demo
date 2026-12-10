@@ -68,11 +68,25 @@ The chopper was never trained to rank, yet it is within about one point of the b
 so a pipeline can drop its reranker: `retrieve → chopper` gives the ranking *and* the quotes. Caveats (this test is easy
 for every model; the labels favour Qwen3-Reranker-0.6B) in [the details](docs/DETAILS.md#the-chopper-as-a-reranker).
 
-**On MTEB** (results submitted, pending review: [results#850](https://github.com/embeddings-benchmark/results/pull/850);
-code merged in [mteb#5926](https://github.com/embeddings-benchmark/mteb/pull/5926), rounds in
-[mteb#5974](https://github.com/embeddings-benchmark/mteb/pull/5974)): HotpotQAHardNegatives NDCG@10 **0.876** (top 100 of
-uibk-embedding-v1, reranked; the board's best so far is gemini-embedding-001 at 0.870), WikipediaRerankingMultilingual
-0.972, RuBQReranking 0.816, HotpotQA-PLHardNegatives 0.757, StackOverflowDupQuestions 0.687.
+**On MTEB** ([results#870](https://github.com/embeddings-benchmark/results/pull/870), merged 10 Dec 2026 after the MTEB
+maintainers reran the model and reproduced the scores; code in [mteb#5926](https://github.com/embeddings-benchmark/mteb/pull/5926)
+and [mteb#5974](https://github.com/embeddings-benchmark/mteb/pull/5974)). Rank among all models with a result on each task,
+as of 9 Dec 2026:
+
+| Task | Score | Rank |
+|---|---|---|
+| WikipediaRerankingMultilingual | **0.964** | **#1** of 249 |
+| RuBQReranking (Russian) | **0.816** | **#1** of 212 |
+| StackOverflowDupQuestions | **0.687** | **#1** of 200 |
+| VoyageMMarcoReranking (Japanese) | 0.766 | #4 of 201 |
+| SyntecReranking (French) | 0.840 | #49 of 151 |
+| AskUbuntuDupQuestions | 0.652 | #54 of 260 |
+| AlloprofReranking (French) | 0.738 | #67 of 201 |
+| T2Reranking (Chinese) | 0.668 | #72 of 235 |
+
+**As a second stage** (not on the leaderboard, which does not list retriever + reranker pipelines yet):
+HotpotQAHardNegatives NDCG@10 **0.876** reranking the top 100 of uibk-embedding-v1 (the board's best single model is
+gemini-embedding-001 at 0.870), HotpotQA-PLHardNegatives 0.757.
 Lists of more than 50 candidates are ranked in rounds (blocks of 50, the best 25 of each read together, the best 10 read
 once more), because a relevance is relative to the passages read in the same pass: 0.835 → 0.876 on HotpotQAHardNegatives.
 **Run the whole two-stage pipeline yourself:** [examples/hotpotqa_hn](examples/hotpotqa_hn/) (one script; our first stage
