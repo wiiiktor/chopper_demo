@@ -1,0 +1,45 @@
+name: chopper-rag tests
+
+on:
+  push:
+    paths: ["integrations/chopper-rag/**", ".github/workflows/chopper-rag-tests.yml"]
+  pull_request:
+    paths: ["integrations/chopper-rag/**", ".github/workflows/chopper-rag-tests.yml"]
+  schedule:
+    - cron: "0 6 * * 1"   # weekly, to catch new LangChain / LlamaIndex / Haystack releases
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.11", haystack: "haystack-ai==2.31.1" }   # last 2.x release
+          - { python: "3.12", haystack: "haystack-ai==3.6.0" }    # current 3.x release
+          - { python: "3.12", haystack: "haystack-ai" }           # newest release at run time
+    name: Python ${{ matrix.python }}, ${{ matrix.haystack }}
+    defaults:
+      run:
+        working-directory: integrations/chopper-rag
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Cache the model weights (Hugging Face Hub)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-chopper-mmbert-small-v1
+      - name: Install (CPU-only PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[all,test]" "${{ matrix.haystack }}"
+          python -c "from importlib.metadata import version as v; print({p: v(p) for p in ('haystack-ai', 'torch', 'transformers', 'langchain-core', 'llama-index-core')})"
+      - name: Run the tests (real weights, CPU)
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        run: pytest -v tests/

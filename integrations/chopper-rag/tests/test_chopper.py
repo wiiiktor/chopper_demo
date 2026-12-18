@@ -137,6 +137,15 @@ def test_haystack(chopper):
     pipe.add_component("chopper", comp)
     r = pipe.run({"chopper": {"documents": docs, "query": QUESTION}})
     assert any("1889" in x.content for x in r["chopper"]["documents"])
+    # the whole Pipeline as YAML and back (Haystack 3.x loads only allow-listed modules)
+    import inspect
+    kw = {"allowed_modules": ["chopper_rag.haystack"]} if "allowed_modules" in inspect.signature(Pipeline.loads).parameters else {}
+    pipe2 = Pipeline.loads(pipe.dumps(), **kw)
+    c2 = pipe2.get_component("chopper")
+    assert isinstance(c2, ChopperDocumentCompressor) and c2.variant == "small" and c2.device == "cpu"
+    c2._chopper = chopper
+    r2 = pipe2.run({"chopper": {"documents": docs, "query": QUESTION}})
+    assert [x.content for x in r2["chopper"]["documents"]] == [x.content for x in r["chopper"]["documents"]]
 
 
 def test_ranking(chopper):
