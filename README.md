@@ -16,8 +16,8 @@
 The more text an LLM reads, the worse it answers, even when the extra text is irrelevant: this is **context rot**. With 48 passages per
 question, chops give 87.0% correct answers from 346 tokens, against 83.3% from the full text (11,382 tokens) and 86.9% from a reranker's best 8
 passages (1,934 tokens). The chops need no choice of how many passages to keep. Model:
-[Polish chopper, 0.15B](https://huggingface.co/wiiiktor/chopper-pl); answers by Qwen3-14B, graded by gpt-5.6-luna. Symbols are measurements, the lines are
-fitted trends.
+[Polish chopper, 0.15B](https://huggingface.co/wiiiktor/chopper-pl); answers by Qwen3-14B, graded by gpt-5.6-luna. Symbols are measurements, the line is a
+fitted trend.
 
 ## Chopper 0.3B close to Opus 5.5 in cutting out the best pieces
 
