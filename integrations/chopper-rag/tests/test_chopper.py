@@ -212,3 +212,45 @@ def test_context_sentences_option(chopper):
     _exact(r.chops, PASSAGES)
     k = [c for c in r.chops if c.passage_index == 1 and "1889" in c.text]
     assert k and "Champ de Mars" in k[0].text and "330 metres" in k[0].text
+
+
+# ------------------------------------------------------------------ the Polish variant with a ranking head (0.1.13)
+PL_Q = "W którym roku urodził się Mikołaj Kopernik?"
+PL_KEY = "Mikołaj Kopernik urodził się 19 lutego 1473 roku w Toruniu. Był astronomem."
+PL = ["Warszawa jest stolicą Polski od końca XVI wieku.", PL_KEY, "Toruń leży nad Wisłą i słynie z pierników."]
+
+
+@pytest.fixture(scope="session")
+def ranker():
+    return Chopper.from_pretrained(variant="base-pl-rank", device="cpu")
+
+
+def test_rank_head_loads_only_where_present(chopper, ranker):
+    assert chopper.rank_head is None and ranker.rank_head is not None
+
+
+def test_rank_head_chops_and_ranks(ranker):
+    r = ranker.run(PL_Q, PL)
+    _exact(r.chops, PL)
+    assert any("1473" in t for t in r.texts) and r.ranking()[0][0] == 1
+    assert all(0 <= v <= 1 for v in r.passage_scores)
+    assert ranker.rerank(PL_Q, PL, top_k=2) == r.ranking(2)
+
+
+def test_rank_head_long_list(ranker):
+    docs = [f"Zdanie numer {i} opowiada o ogrodach, rzekach i cenie chleba w małym mieście." for i in range(59)]
+    docs.insert(30, PL_KEY)
+    r = ranker.rerank(PL_Q, docs)
+    assert sorted(i for i, _ in r) == list(range(60)) and r[0][0] == 30 and all(0 <= v <= 1 for _, v in r)
+    res = ranker.run(PL_Q, docs + ["", "Cisza. " * 400 + PL_KEY])      # an empty and a long document
+    assert {i for i, _ in res.ranking(2)} == {30, 61}
+
+
+def test_retriever_scores(ranker, chopper):
+    sc = [0.5, 0.7, 0.6]
+    assert ranker.rerank(PL_Q, PL, retriever_scores=sc)[0][0] == 1
+    assert [i for i, _ in ranker.rerank(PL_Q, PL, retriever_scores=sc, retriever_mix=0)] == [1, 2, 0]   # retriever order only
+    assert len(chopper.rerank(QUESTION, PASSAGES, top_k=2, retriever_scores=[1, 2, 3, 4])) == 2
+    assert ranker.rerank(PL_Q, [], retriever_scores=[]) == []
+    with pytest.raises(ValueError):
+        ranker.rerank(PL_Q, PL, retriever_scores=[1.0])

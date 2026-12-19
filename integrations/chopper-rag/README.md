@@ -75,6 +75,17 @@ chops = chopper.chop(question, passages)                    # just the list of C
 ranked = chopper.rerank(question, passages, top_k=5)        # the chopper as a reranker
 ```
 
+**Polish, long candidate lists (since 0.1.13, experimental):** `variant="base-pl-rank"` is the Polish chopper trained further with a
+ranking head. Pass the retriever's scores too; the two signals together rank better than either alone.
+
+```python
+pl = Chopper.from_pretrained(variant="base-pl-rank")
+pl.rerank(question, passages, top_k=10, retriever_scores=scores)   # scores: higher = better, one per passage
+```
+
+On 27 tasks of the Polish Information Retrieval Benchmark that were not used in development (nDCG@10 x 100): retriever alone 53.7, with this
+variant 56.3, bge-reranker-v2-m3 57.4. If you only need a reranker, a dedicated one is still about one point better.
+
 In every framework below, `mode="rerank"` turns the component into a reranker: it returns the input documents / nodes,
 most relevant first (`top_n`, or `top_k` in Haystack), with the chopper's relevance as their score
 (`metadata["relevance_score"]` in LangChain). The default `mode="chop"` returns the chops.

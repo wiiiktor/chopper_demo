@@ -35,11 +35,16 @@ import torch
 DEFAULT_REPO = "wiiiktor/chopper_mmbert"
 # "base-pl" = the Polish default: since 0.1.9 the pl-ModernBERT-base chopper (before: mmBERT-base-pl, still "mmbert-base-pl")
 VARIANTS = {"base": "mmbert-base", "small": "mmbert-small", "base-pl": "plmodernbert-base", "small-pl": "mmbert-small-pl",
-            "plmodernbert-base": "plmodernbert-base", "mmbert-base-pl": "mmbert-base-pl"}
+            "plmodernbert-base": "plmodernbert-base", "mmbert-base-pl": "mmbert-base-pl",
+            "base-pl-rank": "plmodernbert-base-rank"}     # since 0.1.13: the Polish chopper with a trained ranking head
+VARIANT_REPO = {"base-pl-rank": "wiiiktor/chopper-pl"}   # variants that do not live in DEFAULT_REPO
 MAX_LEN = 8192
 WINDOW_CHARS = 900     # rank passages longer than this by their best window (see Chopper.__init__)
 TOURNAMENT = (50, 25, 10)  # rerank long candidate lists in rounds (block, keep per block, final re-read): see Chopper.rerank
 TOP_K_TOKENS = 16    # passage relevance = mean p(KEEP) of its TOP_K_TOKENS most likely tokens
+RANK_POOL = 24        # variants with a ranking head: windows read together (as in training)
+RANK_CHOP_WEIGHT = 0.1   # ... passage score = ranking head + this * log-odds of the mean p(KEEP) of the top tokens
+RETRIEVER_MIX = 5.0   # rerank(retriever_scores=...): weight of the chopper's rank next to the first-stage score (chosen on PIRB dev tasks)
 _SAFETY = 32          # tokens kept free when packing groups (tokenisation at segment borders may differ slightly)
 
 
@@ -181,13 +186,24 @@ def _fetch(repo, folder):
     return os.path.join(snapshot_download(repo, allow_patterns=[f"{folder}/*", "config.json"]), folder)
 
 
+def _rank_score(w, h, idx):
+    """the ranking head: attention pooling + mean pooling over each passage's token states, then a small MLP"""
+    F = torch.nn.functional
+    x = torch.stack([torch.cat([torch.softmax(h[i] @ w["att.weight"][0] + w["att.bias"][0], 0) @ h[i], h[i].mean(0)]) for i in idx])
+    x = F.layer_norm(x, (x.shape[1],), w["mlp.0.weight"], w["mlp.0.bias"])
+    x = F.gelu(F.linear(x, w["mlp.1.weight"], w["mlp.1.bias"]))
+    return F.linear(x, w["mlp.3.weight"], w["mlp.3.bias"])[:, 0]
+
+
 class Chopper:
     """Load with :meth:`from_pretrained`; call :meth:`chop` (list of :class:`Chop`) or :meth:`run` (+ decision)."""
 
     def __init__(self, tokenizer, encoder, heads, device, threshold=0.5, merge_gap=5, min_run=4, max_length=MAX_LEN,
-                 snap="sentence", window_chars=WINDOW_CHARS, context_sentences=0):
+                 snap="sentence", window_chars=WINDOW_CHARS, context_sentences=0, rank_head=None):
         self.tokenizer, self.encoder, self.device = tokenizer, encoder, device
         self.heads = {k: v.to(device).float() for k, v in heads.items()}
+        # since 0.1.13: weights of a trained ranking head (variant "base-pl-rank"), None for all other variants
+        self.rank_head = {k: v.to(device).float() for k, v in rank_head.items()} if rank_head else None
         self.threshold, self.merge_gap, self.min_run, self.max_length = threshold, merge_gap, min_run, max_length
         self.sep = f" {tokenizer.sep_token} "
         if snap not in SNAPS:
@@ -209,7 +225,8 @@ class Chopper:
         """repo: HF repo id or a local directory containing ``mmbert-base/`` / ``mmbert-small/``.
         variant: "base" (0.31B, recommended) or "small" (0.14B); for Polish documents "base-pl" (since 0.1.9 the 0.15B chopper on OPI
         PIB's pl-ModernBERT-base, best Polish answers, Polish-only tokenizer), "mmbert-base-pl" (0.31B, the previous Polish default:
-        better for mixed-language text) or "small-pl" (0.14B). threshold: p(KEEP) cut-off (default from
+        better for mixed-language text), "small-pl" (0.14B) or "base-pl-rank" (since 0.1.13, experimental: "base-pl" trained
+        further with a ranking head, for ranking long Polish candidate lists; loaded from wiiiktor/chopper-pl). threshold: p(KEEP) cut-off (default from
         chopper_config.json). dtype: default bfloat16 on CUDA, float32 on CPU. snap: "sentence" (default), "word" or "none".
         window_chars: passages longer than this are ranked by their best window (default 900; None = whole passages).
         context_sentences: also keep this many neighbouring sentences on each side of every chop (default 0 = off)."""
@@ -221,6 +238,8 @@ class Chopper:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         if dtype is None:
             dtype = torch.bfloat16 if str(device).startswith("cuda") else torch.float32
+        if repo == DEFAULT_REPO:
+            repo = VARIANT_REPO.get(variant, repo)
         d = _fetch(repo, VARIANTS[variant])
         try:
             tok = AutoTokenizer.from_pretrained(f"{d}/encoder")
@@ -236,10 +255,12 @@ class Chopper:
             {"torch_dtype": dtype, "reference_compile": False}      # transformers 4.x: old dtype name, no torch.compile (needs triton)
         enc = AutoModel.from_pretrained(f"{d}/encoder", **kw).to(device).eval()
         heads = load_file(f"{d}/heads.safetensors")
+        rank_head = load_file(f"{d}/rank_head.safetensors") if os.path.exists(f"{d}/rank_head.safetensors") else None
         dec = json.load(open(f"{d}/chopper_config.json")).get("decode", {})
         thr = dec.get("pred_thr", 0.5) if threshold is None else threshold
         return cls(tok, enc, heads, device, threshold=thr, merge_gap=dec.get("merge_gap", 5),
-                   min_run=dec.get("min_run", 4), snap=snap, window_chars=window_chars, context_sentences=context_sentences)
+                   min_run=dec.get("min_run", 4), snap=snap, window_chars=window_chars, context_sentences=context_sentences,
+                   rank_head=rank_head)
 
     # -------------------------------------------------------------- public API
     def chop(self, question: str, passages: list[str]) -> list[Chop]:
@@ -261,15 +282,20 @@ class Chopper:
         chops.sort(key=lambda c: (c.passage_index, c.start))
         chops = widen_chops(snap_chops(chops, passages, self.snap), passages, self.context_sentences)
         scores = list(rel)                                             # unrounded: round(x, 4) tied confident models at 0.0
-        best = self._best_window_scores(head, passages)
-        if best is not None:
-            scores = best
+        if self.rank_head is not None:                                 # one short list: the scores of this pass, else rounds
+            if sum(len(self._windows(p)) for p in passages) > RANK_POOL or any(len(self._windows(p)) > 1 for p in passages) or n > 1:
+                scores = self._rank_rounds(head, passages)
+        else:
+            best = self._best_window_scores(head, passages)
+            if best is not None:
+                scores = best
         return ChopResult(chops, "ANSWER" if p_ans >= 0.5 else "SEARCH", p_ans, n, [c.text for c in chops], scores)
 
     __call__ = run
 
     def rerank(self, question: str, passages: list[str], top_k: int | None = None,
-               tournament: tuple[int, int, int] | None = TOURNAMENT) -> list[tuple[int, float]]:
+               tournament: tuple[int, int, int] | None = TOURNAMENT,
+               retriever_scores: list[float] | None = None, retriever_mix: float = RETRIEVER_MIX) -> list[tuple[int, float]]:
         """(passage_index, relevance) most relevant first: the chopper as a reranker.
 
         A relevance is relative to the passages read in the same pass, so since 0.1.11 long candidate lists are ranked
@@ -278,7 +304,30 @@ class Chopper:
         each; read the survivors together; then, after a block round, read the best ``reread`` of them together once more. A passage's score is
         (rounds survived) + its relevance in the last pass it was in. Up to ``block`` passages this is one plain pass (re-reading a short list hurt StackOverflowDupQuestions);
         HotpotQA-HN (top 100 of a first-stage retriever): NDCG@10 0.835 in one pass vs 0.876 with the default rounds.
-        ``tournament=None`` = one plain ranking (the 0.1.10 behaviour, chops come free with :meth:`run`)."""
+        ``tournament=None`` = one plain ranking (the 0.1.10 behaviour, chops come free with :meth:`run`).
+
+        ``retriever_scores`` (since 0.1.13): the first-stage score of every passage, higher = better. The result is then the
+        standardised retriever score + ``retriever_mix`` * the standardised chopper rank. Recommended for the variant
+        "base-pl-rank" on long candidate lists; the default weight was chosen for that variant.
+
+        Variants with a ranking head always use their own rounds (pools of 24 windows, the best half goes on, the best 10
+        are read again); of ``tournament`` they only honour ``None``."""
+        if retriever_scores is not None:
+            if len(retriever_scores) != len(passages):
+                raise ValueError(f"{len(retriever_scores)} retriever_scores for {len(passages)} passages")
+            if not len(passages):
+                return []
+            s = np.zeros(len(passages))
+            for i, v in self.rerank(question, passages, None, tournament):
+                s[i] = v
+            z = lambda x: (x - x.mean()) / (x.std() + 1e-9)            # noqa: E731
+            s = z(np.asarray(retriever_scores, dtype=float)) + retriever_mix * z(np.argsort(np.argsort(s)).astype(float))
+            r = [(int(i), float(s[i])) for i in np.argsort(-s, kind="stable")]
+            return r[:top_k] if top_k else r
+        if self.rank_head is not None and tournament:
+            s = self._rank_rounds(f"Question: {question}", [p if isinstance(p, str) else str(p) for p in passages], reread=True)
+            r = sorted(enumerate(s), key=lambda x: -x[1])
+            return r[:top_k] if top_k else r
         if not tournament:
             return self.run(question, passages).ranking(top_k)
         block, keep, reread = tournament
@@ -314,6 +363,40 @@ class Chopper:
             return [text]
         step = w // 2
         return [text[i:i + w] for i in range(0, len(text) - step, step)]
+
+    def _rank_rounds(self, head, passages, reread=False):
+        """ranking head: scores of different pools are not comparable, so the best half of every pool meets again until one pool
+        is left; with ``reread`` (or after several rounds) its best 10 are read once more. Returns values in [0, 1)."""
+        n = len(passages)
+        out, txt, cur, level = [0.0] * n, list(passages), list(range(n)), 0
+        while cur:
+            ws = [(i, w) for i in cur for w in self._windows(txt[i])]
+            best = {}
+            for b in range(0, len(ws), RANK_POOL):
+                block = ws[b:b + RANK_POOL]
+                sc = self._rel(head, [w for _, w in block])
+                for place, j in enumerate(sorted(range(len(block)), key=lambda j: -sc[j])):
+                    key = (-place / len(block), sc[j])                 # between pools: the place in the pool, then the score
+                    if block[j][0] not in best or key > best[block[j][0]][0]:
+                        best[block[j][0]] = (key, sc[j], block[j][1])
+            for i in cur:
+                txt[i] = best[i][2]                                    # from now on: the passage's best window
+            if len(ws) <= RANK_POOL:
+                for i in cur:
+                    out[i] = level + best[i][1]
+                if len(cur) > 10 and (reread or level):
+                    level += 1
+                    cur = sorted(sorted(cur, key=lambda i: -out[i])[:10])
+                    sc = self._rel(head, [txt[i] for i in cur])
+                    for i, v in zip(cur, sc):
+                        out[i] = level + v
+                break
+            o = sorted(cur, key=lambda i: best[i][0], reverse=True)
+            for j, i in enumerate(o):
+                out[i] = level + 1 - (j + 1) / (len(o) + 1)
+            level += 1
+            cur = sorted(o[:max(RANK_POOL, len(o) // 2)])
+        return [v / (level + 1) for v in out]
 
     def _rel(self, head, texts):
         """relevance of each text (as in ChopResult.passage_scores, unrounded), from as few reads as fit"""
@@ -390,13 +473,26 @@ class Chopper:
             c2, p2 = self._forward(head, group[m:], passages, rel)
             return c1 + c2, max(p1, p2)
         off = e.pop("offset_mapping")[0].tolist()
-        h = self.encoder(**{k: v.to(self.device) for k, v in e.items()}).last_hidden_state[0].float()
+        # the ranking-head variant was trained and tested under autocast; the others in plain bf16 (their published numbers)
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.rank_head is not None and str(self.device).startswith("cuda")):
+            h = self.encoder(**{k: v.to(self.device) for k, v in e.items()}).last_hidden_state[0]
+        h = h.float()
         p = torch.sigmoid(h @ self.heads["keep.weight"].T + self.heads["keep.bias"])[:, 0].cpu().numpy()
         p_ans = float(torch.softmax(h[0] @ self.heads["decision.weight"].T + self.heads["decision.bias"], -1)[1])
         body = np.array([a >= len(head) and b > a for a, b in off])
         if rel is not None and spans:                                  # passage relevance: mean of its top tokens' p(KEEP)
             st = np.array([a for a, _ in off]); en = np.array([b for _, b in off])
-            for (sa, sb, i, _) in spans:
+            if self.rank_head is not None:
+                ix = [np.where((st >= sa - 1) & (en <= sb) & (en > st))[0] for (sa, sb, _, _) in spans]
+                ok = [k for k, x in enumerate(ix) if len(x)]
+                if ok:
+                    r = _rank_score(self.rank_head, h, [torch.as_tensor(ix[k], device=h.device) for k in ok]).cpu().numpy()
+                    for k, v in zip(ok, r):
+                        m = float(np.clip(np.sort(p[ix[k]])[-TOP_K_TOKENS:].mean(), 1e-5, 1 - 1e-5))
+                        v = float(v) + RANK_CHOP_WEIGHT * float(np.log(m / (1 - m)))
+                        i = spans[k][2]
+                        rel[i] = max(rel[i], float(1 / (1 + np.exp(-v / 4))))     # monotone squashing to 0..1
+            for (sa, sb, i, _) in spans if self.rank_head is None else ():
                 v = p[(st >= sa) & (en <= sb) & (en > st)]
                 if len(v):
                     rel[i] = max(rel[i], float(np.sort(v)[-TOP_K_TOKENS:].mean()))
