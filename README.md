@@ -11,13 +11,13 @@
 
 ## Chops beat context rot
 
-<p align="center"><img src="figures/context_rot_dark.png" width="100%" alt="Correct answers against tokens given to the answering model, log scale, 856 Polish questions. Chops from 16, 32 and 48 passages: 87.3%, 86.4% and 87.0% with 240, 306 and 346 tokens. Best 1 to 48 of 48 passages from bge-reranker-v2-m3: rises from 82.8% to 86.9% at the best 8 (1,934 tokens), then falls to 83.8% with all 48. All 16, 32 or 48 passages: 85.4%, 84.7% and 83.3%. Blocks show model size: bge-reranker-v2-m3 is almost four times as large as Chopper-PL."></p>
+<p align="center"><img src="figures/context_rot_dark.png" width="100%" alt="Correct answers against tokens given to the answering model, log scale, 856 Polish questions. Chops from 16, 32 and 48 passages: 87.3%, 86.4% and 87.0% with 240, 306 and 346 tokens. Best 1 to 48 of 48 passages from bge-reranker-v2-m3: rises from 82.8% to 86.9% at the best 8 (1,934 tokens), then falls to 83.8% with all 48. All 16, 32 or 48 passages: 85.4%, 84.7% and 83.3%. Squares show model size: one for Chopper-PL, four for bge-reranker-v2-m3 (3.8 times as large)."></p>
 
 The more text an LLM reads, the worse it answers, even when the extra text is irrelevant: this is **context rot**. With 48 passages per
 question, chops give 87.0% correct answers from 346 tokens, against 83.3% from the full text (11,382 tokens) and 86.9% from a reranker's best 8
 passages (1,934 tokens). The chops need no choice of how many passages to keep. Model:
-[Polish chopper, 0.15B](https://huggingface.co/wiiiktor/chopper-pl); answers by Qwen3-14B, graded by gpt-5.6-luna. Markers are measurements, lines are
-fitted trends.
+[Polish chopper, 0.15B](https://huggingface.co/wiiiktor/chopper-pl); answers by Qwen3-14B, graded by gpt-5.6-luna. Symbols are measurements, the line is
+a fitted trend.
 
 ## Chopper 0.3B close to Opus 5.5 in cutting out the best pieces
 
