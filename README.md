@@ -11,7 +11,7 @@
 
 ## Chops beat context rot
 
-<p align="center"><img src="figures/context_rot_dark.png" width="100%" alt="Correct answers against tokens given to the answering model, log scale, 856 Polish questions. Chops from 16, 32 and 48 passages: 87.3%, 86.4% and 87.0% with 240, 306 and 346 tokens. Best 1 to 48 of 48 passages from bge-reranker-v2-m3: rises from 82.8% to 86.9% at the best 8 (1,934 tokens), then falls to 83.8% with all 48. All 16, 32 or 48 passages: 85.4%, 84.7% and 83.3%."></p>
+<p align="center"><img src="figures/context_rot_dark.png" width="100%" alt="Correct answers against tokens given to the answering model, log scale, 856 Polish questions. Chops from 16, 32 and 48 passages: 87.3%, 86.4% and 87.0% with 240, 306 and 346 tokens. Best 1 to 48 of 48 passages from bge-reranker-v2-m3: rises from 82.8% to 86.9% at the best 8 (1,934 tokens), then falls to 83.8% with all 48. All 16, 32 or 48 passages: 85.4%, 84.7% and 83.3%. Blocks show model size: bge-reranker-v2-m3 is almost four times as large as Chopper-PL."></p>
 
 The more text an LLM reads, the worse it answers, even when the extra text is irrelevant: this is **context rot**. With 48 passages per
 question, chops give 87.0% correct answers from 346 tokens, against 83.3% from the full text (11,382 tokens) and 86.9% from a reranker's best 8
