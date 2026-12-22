@@ -338,6 +338,12 @@ questions, the 8-language rerank pools ([§5](#5-rerank-pilot-8-languages-busine
 of 🤗 [`wiiiktor/chopper_demo`](https://huggingface.co/datasets/wiiiktor/chopper_demo). A curriculum (noisier sources
 first) tied the flat mix, so the flat mix is the one released.
 
+Scripts that build each part: MuSiQue on its own paragraphs and on retrieved pools: `scripts/hopstudy/mh_v2_pack.py`
+(labels from `scripts/data/mm_qwen_labels.py`); HotpotQA and 2WikiMultiHopQA: `scripts/hopstudy/nd_build.py`; QASPER:
+`scripts/hopstudy/qasper_build.py`; the 8-language rerank pools: `scripts/rr/` (`rr_queries.py` → `rr_pool.py` →
+`rr_label.py` / `rr_luna_label.py` → `rr_pack.py`, `rr_full_pack.py`, `rr_noans_pack.py`); conversations (Multi-Session
+Chat, WildChat): `scripts/convmem/cm_gen.py`, `cm_pack.py`.
+
 ### D. Polish data
 
 | data | rows | source and how it was made | used for | license |
