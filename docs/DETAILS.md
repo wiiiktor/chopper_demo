@@ -163,9 +163,23 @@ Before round-2 training, the slice kept 66% of the old chops again, and its roun
 
 Full text loses answers as it grows; the chops do not.
 
-**Answer or search.** Plain Instella cannot yet decide when a fact is missing. In a loop test it searched in 56% of
-cases even with every gold fact in its notes. A small add-on that only makes this decision (LoRA r16 on the full
-model) is in training.
+**Answer or search.** Plain Instella, prompted with a few examples, cannot decide when a fact is missing. Even with
+every gold fact in its notes, it searched in 56% of cases. A small **answerer add-on** fixes this. It is a LoRA (r16,
+14.3M parameters) on the attention and the shared expert of the full model, and it only decides. After `Next:` it
+writes `ANSWER` or `SEARCH: <question for the missing fact>`. Then plain Instella writes the answer, and a search runs
+round 2 of the chopper. Weights:
+[`chopper_instella/answerer/`](https://huggingface.co/wiiiktor/chopper_instella/tree/main/answerer). Scripts:
+`scripts/instella/mk_answerer.py`, `ans_train.py`, `alora.py`, `loop_test.py`, `loop_judge.py`.
+
+| 400 questions, luna-judged | plain Instella, few-shot | with the add-on |
+|---|---|---|
+| one round of chops, then answer | 64.2% | 64.8% |
+| loop: answer or search, up to 2 searches | 64.5% | **68.0%** (+3.2 ± 2.3 over one round) |
+| perfect notes (gold sentences) | 74.0% | **82.8%** |
+| perfect notes minus one fact | 67.5% | 72.5% |
+
+The add-on still searches too rarely. With one fact missing, it writes SEARCH in only 52% of test rows (its search
+questions have word-F1 .78). A retrain that gives the SEARCH rows more weight is running.
 
 **Training.** The training set has 234,428 rows: 209,695 first-round rows and 24,733 round-2 rows. Training ran one
 epoch, 39,071 steps of 6 rows, on one RTX 5090 in about 17 h. Script:
@@ -183,7 +197,7 @@ Code lives here; weights and data live on Hugging Face (public): one model repo 
 | `scripts/chopper/` | `mm_train.py`: trains and evaluates the mmBERT chopper |
 | `scripts/rewire/` | the same steps for a host with grouped-query attention (Llama layout): `keeper_rewire.py`, `keeper_train.py`, `keeper_lib.py`. Kept for reference only: a slice of such a model reads just its own KV groups of the cache, which is why the integrated chopper uses latent attention (`scripts/mla/`) |
 | `integrated/instella_chopper.py` | 🟪 **the integrated chopper** on Instella-MoE-16B-A3B: `InstellaChopper().chop(question, passages)`, round 2 with `searching_for` / `already_found` |
-| `scripts/instella/` | its training and tests: `self_chop.py` (training + eval), `mkdata200.py`, `mk_round2.py` (data), `ans_*.py` (answer test), `loop_*.py` (answer-or-search loop test) |
+| `scripts/instella/` | its training and tests: `self_chop.py` (training + eval), `mkdata200.py`, `mk_round2.py` (data), `ans_*.py` (answer test), `mk_answerer.py`, `ans_train.py`, `alora.py` (the answerer add-on), `loop_*.py` (answer-or-search loop test) |
 | `scripts/mla/` | the first integrated chopper, for a host with latent attention (MiniCPM3-4B): `mla_lib.py` (the model in plain PyTorch, with a latent cache), `mla_rewire.py`, `mla_keeper_train.py` (train / `--eval-only` / `--sweep`), `mla_speed.py` (merged and compiled read paths), `mla_check_fp32.py` |
 | `scripts/answer/` | training an answer-or-search LoRA for an answering model (`mm_qwen_answer.py`, any causal LM), forced follow-up questions, and the search loop |
 | `scripts/plots/` | training curves (`plot_curves.py`) and the HTML chart page (`curves_page.py`) |
