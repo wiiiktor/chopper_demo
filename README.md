@@ -1,13 +1,13 @@
 <p align="center">
   <a href="https://youtu.be/KMvmdXCEOJU"><img src="media/youtube_cover_v17.jpg" width="100%" alt="LLMs need a Chopper: watch the video"></a><br>
   <a href="#quick-start"><img src="media/choice_universal_v6.png" width="49%" alt="Option 1, universal chopper: a small separate model (mmBERT-base 0.31B or mmBERT-small 0.14B), text in and text out, works with any answering model. Links to the quick start."></a>
-  <a href="docs/DETAILS.md#a-host-with-latent-attention-minicpm3-4b"><img src="media/choice_integrated_v8.png" width="49%" alt="Option 2, integrated chopper: a 20% slice of MiniCPM3-4B itself, no second model, reads the model's own cache of the whole session. Pretraining LLMs? Let's build it together. Links to how it works."></a>
+  <a href="docs/DETAILS.md#integrated-chopper-instella-moe-16b-a3b"><img src="media/choice_integrated_v9.png" width="49%" alt="Option 2, integrated chopper: a 41% slice of Instella-MoE-16B itself plus 119M trained parameters, no second model; 64% correct answers from its chops vs 51% from the full text. Pretraining LLMs? Let's build it together. Links to how it works."></a>
 </p>
 <p align="center"><em>70-second video: <a href="https://youtu.be/KMvmdXCEOJU">youtu.be/KMvmdXCEOJU</a></em></p>
 <p align="center"><b>Try it in your browser, nothing to install:</b> <a href="https://huggingface.co/spaces/wiiiktor/chopper">English demo</a> · <a href="https://huggingface.co/spaces/wiiiktor/chopper-pl">Polish demo</a><br><em>They run the recommended <b>base</b> chopper (0.31B) on your CPU, with <b>small</b> (0.14B) as a faster option.</em></p>
 <p align="center"><b>See it on real examples:</b> <a href="examples/chopper_vs_opus_20_examples_en.pdf">20 English questions, Chopper vs Opus 5.5 vs gold (PDF)</a> · <b>Run it on a benchmark:</b> <a href="examples/hotpotqa_hn/">retriever + Chopper on MTEB HotpotQA, one script</a></p>
 
-> **Where this is going.** The standalone chopper is a first, practical step. The main idea is an **integrated chopper**: chopping built into the answering LLM itself, reading the model's own cache of the session instead of re-encoding the text in a second model, which should give the highest possible quality and speed. A proof of concept with MiniCPM3-4B is described [here](docs/DETAILS.md#a-host-with-latent-attention-minicpm3-4b).
+> **Where this is going.** The standalone chopper is a first, practical step. The main idea is an **integrated chopper**: chopping built into the answering LLM itself, reading the model's own cache of the session instead of re-encoding the text in a second model, which should give the highest possible quality and speed. The current one is a slice of AMD's **Instella-MoE-16B-A3B**: the model answers **64.2%** of 400 multi-hop questions correctly from its own chops, against **50.8%** from the full 20 passages ([details](docs/DETAILS.md#integrated-chopper-instella-moe-16b-a3b)).
 
 ## Chops beat context rot
 
@@ -174,7 +174,7 @@ question ─► retrieve 16 passages ─► 🔪 rank + chop in one pass ─► 
 | retrieved text the main model reads | **2–5%** (about 20–40× less); the answer is still in the kept text for 85% of HotpotQA and 69% of TriviaQA questions |
 | "nothing here": pools whose answer was deleted (8 languages, business documents) | asks to search again **67%** of the time, keeps 1.4% of the text |
 | ranking 16 passages (8-language holdout, 400 queries) | nDCG@10 **0.973**, vs bge-reranker-v2-m3 0.984 and Qwen3-Reranker-4B 0.986; 0.20 s like bge, 16× faster than Qwen-4B, chops included ([details](docs/DETAILS.md#the-chopper-as-a-reranker)) |
-| chopping time per lookup (RTX 3090) | **155 ms** (separate mmBERT) · **277 ms** (built into MiniCPM3-4B) |
+| chopping time per lookup (RTX 3090) | **155 ms** (separate mmBERT) · **246 ms** (Instella slice, 20 passages read twice) |
 | 4-hop MuSiQue questions answered correctly by Qwen3-14B, one cut of MuSiQue's 20 paragraphs | **12% → 29%** with the chopper's chops instead of all 20 snippets (11× fewer tokens); with Opus 5.5's chops: 43% |
 | Polish questions (PoQuAD, PolQA) answered correctly by Qwen3-14B | **85.6%** from the Polish chopper's chops (255 tokens) vs 85.2% from all 16 snippets (3,856 tokens) |
 | license | **MIT**: free for commercial use, weights and code. The closest alternatives, Provence and XProvence (Naver, sentence pruning + reranking), are CC BY-NC-ND 4.0: non-commercial only |
@@ -190,12 +190,13 @@ Long-conversation memory results (LoCoMo, LongMemEval) are in
 
 | | 🟧 **universal** | 🟪 **integrated** |
 |---|---|---|
-| what it is | a separate small encoder (mmBERT-base, 0.31B, recommended; or mmBERT-small, 0.14B; both also in Polish versions) | a 20% slice of MiniCPM3-4B's own weights + a small LoRA |
-| works with | **any** answering model: text in, text out | MiniCPM3-4B |
-| extra memory | 0.31B / 0.14B weights | 45M parameters; reads the model's own cache |
-| weights | 🤗 [`wiiiktor/chopper_mmbert`](https://huggingface.co/wiiiktor/chopper_mmbert) | 🤗 [`wiiiktor/chopper_minicpm3`](https://huggingface.co/wiiiktor/chopper_minicpm3) |
+| what it is | a separate small encoder (mmBERT-base, 0.31B, recommended; or mmBERT-small, 0.14B; both also in Polish versions) | a slice of Instella-MoE-16B-A3B's own weights (all 16 heads + the shared expert, 41% of what it uses per token) + a LoRA r128 |
+| works with | **any** answering model: text in, text out | Instella-MoE-16B-A3B |
+| extra memory | 0.31B / 0.14B weights | 119M parameters; the slice is the model's own weights |
+| chop F1, 400 multi-hop questions, 20 passages | .53 (mmBERT-small) | **.67**; finds only the missing fact after a search (.69) |
+| weights | 🤗 [`wiiiktor/chopper_mmbert`](https://huggingface.co/wiiiktor/chopper_mmbert) (MIT) | 🤗 [`wiiiktor/chopper_instella`](https://huggingface.co/wiiiktor/chopper_instella) (research only, as Instella) |
 
-Start with the universal one. The integrated one is the long-term bet: trained together with a model from the start, it
+Start with the universal one. Our first integrated chopper, a MiniCPM3-4B slice, is still [described](docs/DETAILS.md#a-host-with-latent-attention-minicpm3-4b) but was superseded (F1 .24 on the same test). The integrated one is the long-term bet: trained together with a model from the start, it
 should become almost free. **If you pretrain models and want to build that, contact
 [wiiiktor](https://github.com/wiiiktor).**
 
@@ -252,7 +253,7 @@ Everything else is on one page, **[docs/DETAILS.md](docs/DETAILS.md)**:
 
 ## Credits
 
-Built on mmBERT (JHU CLSP), MiniCPM3-4B (OpenBMB), Qwen3, Qwen3-Embedding and Qwen3-Reranker (Qwen team), bge-reranker (BAAI);
+Built on mmBERT (JHU CLSP), Instella-MoE-16B-A3B (AMD), MiniCPM3-4B (OpenBMB), Qwen3, Qwen3-Embedding and Qwen3-Reranker (Qwen team), bge-reranker (BAAI);
 labels and judgements also came from Claude Opus 5.5 (Anthropic) and gpt-5.6-luna / GPT-6 Luna (OpenAI). Compared with
 LLMLingua-2 (Microsoft) and Provence (Naver). Data: the MuSiQue, HotpotQA, 2WikiMultiHopQA, TriviaQA, QASPER, Multi-Session Chat, WildChat, FineWeb, Wikipedia, LoCoMo and
 LongMemEval datasets; for Polish, PoQuAD and [PolQA](https://aclanthology.org/2024.lrec-main.1125) (IPI PAN). Our memory evaluation follows
@@ -262,14 +263,15 @@ LongMemEval datasets; for Polish, PoQuAD and [PolQA](https://aclanthology.org/20
 
 ## Licenses
 
-**Commercial use is allowed.** The mmBERT choppers and all code are MIT. For comparison, Naver's Provence and XProvence context pruners are licensed CC BY-NC-ND 4.0 (no commercial use, no derivatives).
+**Commercial use is allowed** for the universal choppers (MIT / Apache 2.0) and all code (MIT); the Instella integrated chopper is research-only, like Instella. For comparison, Naver's Provence and XProvence context pruners are licensed CC BY-NC-ND 4.0 (no commercial use, no derivatives).
 
 | what | license |
 |---|---|
 | mmBERT choppers, incl. Polish (`mmbert-base`, `mmbert-small`, `mmbert-base-pl`, `mmbert-small-pl`) | MIT (as mmBERT) |
 | Polish chopper on pl-ModernBERT-base (`plmodernbert-base`, package variant `base-pl`) | Apache 2.0 (as pl-ModernBERT) |
 | code in this repo ([LICENSE](LICENSE)) and `pip install chopper-rag` | MIT |
-| MiniCPM3 chopper | [MiniCPM Model License](https://github.com/OpenBMB/MiniCPM/blob/main/MiniCPM%20Model%20License.md) (as MiniCPM3-4B) |
+| Instella integrated chopper (`wiiiktor/chopper_instella`) | [ResearchRAIL](https://huggingface.co/wiiiktor/chopper_instella/blob/main/LICENSE), research use only (as Instella-MoE) |
+| MiniCPM3 chopper (first integrated try) | [MiniCPM Model License](https://github.com/OpenBMB/MiniCPM/blob/main/MiniCPM%20Model%20License.md) (as MiniCPM3-4B) |
 | training data [`wiiiktor/chopper_demo`](https://huggingface.co/datasets/wiiiktor/chopper_demo) | CC BY-SA 4.0 (share-alike from HotpotQA, Wikipedia and PolQA); Polish parts: PoQuAD CC BY 4.0, PolQA CC BY-SA 4.0 |
 
 Some labels came from Claude Opus 5.5 and OpenAI Luna models, used to train a non-competing extraction tool;

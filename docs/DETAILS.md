@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://youtu.be/KMvmdXCEOJU"><img src="../media/youtube_cover_v17.jpg" width="100%" alt="LLMs need a Chopper: watch the video"></a><br>
   <a href="#quick-start"><img src="../media/choice_universal_v6.png" width="49%" alt="Option 1, universal chopper: a small separate model (mmBERT-base 0.31B or mmBERT-small 0.14B), text in and text out, works with any answering model. Links to the quick start."></a>
-  <a href="#a-host-with-latent-attention-minicpm3-4b"><img src="../media/choice_integrated_v8.png" width="49%" alt="Option 2, integrated chopper: a 20% slice of MiniCPM3-4B itself, no second model, reads the model's own cache of the whole session. Pretraining LLMs? Let's build it together. Links to how it works."></a>
+  <a href="#integrated-chopper-instella-moe-16b-a3b"><img src="../media/choice_integrated_v9.png" width="49%" alt="Option 2, integrated chopper: a 41% slice of Instella-MoE-16B itself plus 119M trained parameters, no second model; 64% correct answers from its chops vs 51% from the full text. Pretraining LLMs? Let's build it together. Links to how it works."></a>
 </p>
 
 <p align="center"><em>70-second video: <a href="https://youtu.be/KMvmdXCEOJU">youtu.be/KMvmdXCEOJU</a> · also in this repo as <a href="../media/chopper.mp4">media/chopper.mp4</a></em></p>
@@ -51,17 +51,18 @@ Why it matters:
 
 ## Contents
 1. [How it works](#how-it-works)
-2. [What is in this repository](#what-is-in-this-repository)
-3. [Quick start](#quick-start)
-4. [Datasets](#datasets)
-5. [Models](#models)
-6. [Training: hardware, time, memory](#training-hardware-time-memory) · [reproduce the released chopper](#reproduce-the-released-chopper)
-7. [Results](#results)
-8. [The operator: double prefill, chopping, rollback, answer or search](#the-operator)
-9. [Rewiring a model into its own chopper](#rewiring)
-10. [Further development](#further-development)
-11. [Credits and licenses](#credits-and-licenses)
-12. [For AI assistants: machine-readable summary](#for-ai-assistants)
+2. [Integrated chopper: Instella-MoE-16B-A3B](#integrated-chopper-instella-moe-16b-a3b) · the current integrated chopper
+3. [What is in this repository](#what-is-in-this-repository)
+4. [Quick start](#quick-start)
+5. [Datasets](#datasets)
+6. [Models](#models)
+7. [Training: hardware, time, memory](#training-hardware-time-memory) · [reproduce the released chopper](#reproduce-the-released-chopper)
+8. [Results](#results)
+9. [The operator: double prefill, chopping, rollback, answer or search](#the-operator)
+10. [Rewiring a model into its own chopper](#rewiring)
+11. [Further development](#further-development)
+12. [Credits and licenses](#credits-and-licenses)
+13. [For AI assistants: machine-readable summary](#for-ai-assistants)
 
 ---
 
@@ -85,20 +86,20 @@ Three versions of the chopper:
 
 | | 🟧 **universal chopper** (mmBERT) ✅ | 🟪 **integrated chopper** (a rewired slice) ✅ | 🟪 **chopper trained with the model** 🤝 |
 |---|---|---|---|
-| what it is | a separate encoder, fine-tuned: `jhu-clsp/mmBERT-base` (0.31B) or `jhu-clsp/mmBERT-small` (0.14B); 8k context, bidirectional | a ~20% **slice of an existing model's own weights**, cut out after training (rewired), + a small LoRA + KEEP head: MiniCPM3-4B, 8 of 40 heads + 960 of 6,400 MLP neurons per layer | a ~10% slice **trained together with the full model** from the start, with chopping as one of its training tasks |
-| extra memory | 0.31B / 0.14B weights | 44.9M parameters (LoRA + KEEP head; no copy of the base weights) | ~15M: the slice is part of the model |
-| reads the conversation | re-encodes what fits in its window | reads the model's **own cached keys/values**, so nothing is recomputed | the same: the model's own cache |
+| what it is | a separate encoder, fine-tuned: `jhu-clsp/mmBERT-base` (0.31B) or `jhu-clsp/mmBERT-small` (0.14B); 8k context, bidirectional | a **slice of an existing model's own weights**, cut out after training, + a LoRA + KEEP head: Instella-MoE-16B-A3B, all 16 heads + the shared expert per layer, no routed experts (41% of the weights used per token); first try: MiniCPM3-4B, 20% | a ~10% slice **trained together with the full model** from the start, with chopping as one of its training tasks |
+| extra memory | 0.31B / 0.14B weights | 119M parameters (LoRA + KEEP head; no copy of the base weights) | ~15M: the slice is part of the model |
+| reads the conversation | re-encodes what fits in its window | the slice reads the passages twice itself (Instella); the MiniCPM3 slice read the model's own cached keys/values | the same: the model's own cache |
 | works with | any answering model (text in, text out) | the model it was carved from | the model it was trained with |
-| quality today | mmBERT-base is the best measured | **ties mmBERT-small** (see [Results 2](#2-the-chopper)) | not built yet: contact the repo owner ([wiiiktor](https://github.com/wiiiktor)) for cooperation |
+| quality today | mmBERT-base is the best measured | **chop F1 .67 vs .53 for mmBERT-small**; answers 64.2% vs 50.8% from full text ([details](#integrated-chopper-instella-moe-16b-a3b)) | not built yet: contact the repo owner ([wiiiktor](https://github.com/wiiiktor)) for cooperation |
 
 > [!IMPORTANT]
 > ## 🤝 Both choppers are only fine-tuned: trained for the job, they will be better
 >
 > Neither chopper here was trained for chopping from the start:
 > - the **universal chopper** is mmBERT, a general-purpose encoder, fine-tuned for chopping;
-> - the **integrated chopper** is a slice of MiniCPM3-4B, a model pretrained for chat, fine-tuned with a LoRA. Its
->   features were never shaped for cutting, so it needs 20% of the model's width (0.76B weights per token) to tie
->   mmBERT-small (0.14B).
+> - the **integrated chopper** is a slice of Instella-MoE-16B-A3B, a finished base model, fine-tuned with a LoRA. Its
+>   features were never shaped for cutting, so it needs 41% of what the model uses per token (0.94B weights) to
+>   beat mmBERT-small clearly (chop F1 .67 vs .53). Our first try, a 20% slice of MiniCPM3-4B, only tied mmBERT-small.
 >
 > Trained from scratch for this purpose, both should be better. **The integrated chopper has the larger potential:**
 > it reads the whole conversation straight from the model's own cache, which a separate encoder never sees. A slice
@@ -111,23 +112,87 @@ Three versions of the chopper:
 
 ---
 
+## Integrated chopper: Instella-MoE-16B-A3B
+
+**The current integrated chopper.** It is a slice of AMD's
+[Instella-MoE-16B-A3B-Base](https://huggingface.co/amd/Instella-MoE-16B-A3B-Base), a fully open mixture-of-experts
+model: 16B parameters, 2.8B active per token, with latent attention (MLA).
+
+- **The slice:** all 16 attention heads and the shared expert of every layer. It uses no routed experts. That is 936M
+  weights, 41% of what the model uses per token.
+- **Trained:** a LoRA (r128, 119M parameters) and a linear KEEP head. The base model stays frozen.
+- **How it reads:** the slice reads the question and the passages, then the passages a second time. KEEP comes from
+  the second reading, so every token has seen all the passages. The kept spans are the chops: exact quotes. The
+  answering model (the full Instella) then reads only the chops.
+- **Round 2, after a search:** the question goes back to the slice with `Searching for: <follow-up question>` and
+  `Already found: <chops so far>`. The slice then keeps only the fact that is still missing.
+
+**Weights:** 🤗 [`wiiiktor/chopper_instella`](https://huggingface.co/wiiiktor/chopper_instella), research use only
+(AMD ResearchRAIL, as Instella).
+**Code:** [`integrated/instella_chopper.py`](../integrated/instella_chopper.py). The base model loads on the CPU
+(about 32 GB of RAM); only the slice goes to the GPU (about 3 GB). It takes 246 ms per question with 20 passages on
+an RTX 3090.
+
+```python
+from instella_chopper import InstellaChopper
+ch = InstellaChopper()
+chops = ch.chop(question, passages)                    # [{"passage", "start", "end", "text"}, ...]
+more = ch.chop(question, passages, searching_for="<follow-up question>", already_found=[c["text"] for c in chops])
+```
+
+**Chops.** The test set has 400 multi-hop questions (1 to 4 hops), each with 20 passages. Its questions and gold
+passages are kept out of training. F1 is measured on characters against the gold sentences.
+
+| chopper | 20 passages: F1 (P / R), kept | 2–6 passages: F1 | round 2: F1, old chops kept again |
+|---|---|---|---|
+| 🟪 **Instella slice** (this one) | **.669** (.65 / .69), 4.9% | **.752** | **.689**, 2.8% |
+| 🟧 mmBERT-small universal chopper | .53 | .64 | — |
+| MiniCPM3-4B 20% slice (first integrated try) | .24 | — | — |
+
+Before round-2 training, the slice kept 66% of the old chops again, and its round-2 F1 was .55.
+
+**Answers.** The same base model answers, few-shot, and gpt-5.6-luna grades. These are the same 400 questions:
+
+| the answering model reads | correct |
+|---|---|
+| all 20 passages | 50.8% |
+| the chops of the 20 passages | **64.2%** |
+| all 48 passages (28 random extra) | 45.2% |
+| the chops of the 48 passages | **64.8%** |
+| only the gold sentences (upper bound) | 83.0% |
+
+Full text loses answers as it grows; the chops do not.
+
+**Answer or search.** Plain Instella cannot yet decide when a fact is missing. In a loop test it searched in 56% of
+cases even with every gold fact in its notes. A small add-on that only makes this decision (LoRA r16 on the full
+model) is in training.
+
+**Training.** The training set has 234,428 rows: 209,695 first-round rows and 24,733 round-2 rows. Training ran one
+epoch, 39,071 steps of 6 rows, on one RTX 5090 in about 17 h. Script:
+[`scripts/instella/self_chop.py`](../scripts/instella/self_chop.py).
+
+---
+
 ## What is in this repository
 
-Code lives here; weights and data live on Hugging Face (public): one model repo per chopper, [`wiiiktor/chopper_mmbert`](https://huggingface.co/wiiiktor/chopper_mmbert) (universal) and [`wiiiktor/chopper_minicpm3`](https://huggingface.co/wiiiktor/chopper_minicpm3) (integrated), plus the dataset repo [`wiiiktor/chopper_demo`](https://huggingface.co/datasets/wiiiktor/chopper_demo). The model repo `wiiiktor/chopper_demo` is now only an index pointing to the two.
+Code lives here; weights and data live on Hugging Face (public): one model repo per chopper, [`wiiiktor/chopper_mmbert`](https://huggingface.co/wiiiktor/chopper_mmbert) (universal), [`wiiiktor/chopper_instella`](https://huggingface.co/wiiiktor/chopper_instella) (integrated) and [`wiiiktor/chopper_minicpm3`](https://huggingface.co/wiiiktor/chopper_minicpm3) (the first integrated try), plus the dataset repo [`wiiiktor/chopper_demo`](https://huggingface.co/datasets/wiiiktor/chopper_demo). The model repo `wiiiktor/chopper_demo` is now only an index pointing to the two.
 
 | where | what |
 |---|---|
 | `scripts/data/` | builds the datasets: pools (`mm_dump_pools.py`, `wk_*.py`) → retrieval (`mm_contexts.py`) → 14B fragment labels (`mm_qwen_labels.py`) → follow-up questions (`mm_subq.py`) |
 | `scripts/chopper/` | `mm_train.py`: trains and evaluates the mmBERT chopper |
 | `scripts/rewire/` | the same steps for a host with grouped-query attention (Llama layout): `keeper_rewire.py`, `keeper_train.py`, `keeper_lib.py`. Kept for reference only: a slice of such a model reads just its own KV groups of the cache, which is why the integrated chopper uses latent attention (`scripts/mla/`) |
-| `scripts/mla/` | the integrated chopper, for a host with latent attention (MiniCPM3-4B): `mla_lib.py` (the model in plain PyTorch, with a latent cache), `mla_rewire.py`, `mla_keeper_train.py` (train / `--eval-only` / `--sweep`), `mla_speed.py` (merged and compiled read paths), `mla_check_fp32.py` |
+| `integrated/instella_chopper.py` | 🟪 **the integrated chopper** on Instella-MoE-16B-A3B: `InstellaChopper().chop(question, passages)`, round 2 with `searching_for` / `already_found` |
+| `scripts/instella/` | its training and tests: `self_chop.py` (training + eval), `mkdata200.py`, `mk_round2.py` (data), `ans_*.py` (answer test), `loop_*.py` (answer-or-search loop test) |
+| `scripts/mla/` | the first integrated chopper, for a host with latent attention (MiniCPM3-4B): `mla_lib.py` (the model in plain PyTorch, with a latent cache), `mla_rewire.py`, `mla_keeper_train.py` (train / `--eval-only` / `--sweep`), `mla_speed.py` (merged and compiled read paths), `mla_check_fp32.py` |
 | `scripts/answer/` | training an answer-or-search LoRA for an answering model (`mm_qwen_answer.py`, any causal LM), forced follow-up questions, and the search loop |
 | `scripts/plots/` | training curves (`plot_curves.py`) and the HTML chart page (`curves_page.py`) |
 | `chains/` | the exact shell chains the results came from (they contain the original absolute paths) |
 | `figures/` | the charts |
 | 🤗 [`chopper_mmbert/mmbert-base/`](https://huggingface.co/wiiiktor/chopper_mmbert/tree/main/mmbert-base) | 🟧 **the universal chopper**: mmBERT-base, trained once on all 54,000 rows (datasets A and B mixed): `encoder/` (a normal Transformers model) + `heads.safetensors` (KEEP + ANSWER/SEARCH) |
 | 🤗 [`chopper_mmbert/mmbert-small/`](https://huggingface.co/wiiiktor/chopper_mmbert/tree/main/mmbert-small) | the size-matched mmBERT-small chopper, same layout and data |
-| 🤗 [`chopper_minicpm3`](https://huggingface.co/wiiiktor/chopper_minicpm3) | 🟪 **the integrated chopper**: the 20% slice of MiniCPM3-4B (8 of 40 heads + 960 of 6,400 MLP neurons per layer), first epoch over all 54k rows: `permutation.safetensors`, `chopper_lora.safetensors`, `keep_head.safetensors` (+ the `.pt` files `scripts/mla/` reads). The base model is the unmodified `openbmb/MiniCPM3-4B`: the permutation is applied at load |
+| 🤗 [`chopper_instella`](https://huggingface.co/wiiiktor/chopper_instella) | 🟪 **the integrated chopper**: LoRA r128 + KEEP head + slice indices for `amd/Instella-MoE-16B-A3B-Base` (research only, ResearchRAIL) |
+| 🤗 [`chopper_minicpm3`](https://huggingface.co/wiiiktor/chopper_minicpm3) | the first integrated try: the 20% slice of MiniCPM3-4B (8 of 40 heads + 960 of 6,400 MLP neurons per layer), first epoch over all 54k rows: `permutation.safetensors`, `chopper_lora.safetensors`, `keep_head.safetensors` (+ the `.pt` files `scripts/mla/` reads). The base model is the unmodified `openbmb/MiniCPM3-4B`: the permutation is applied at load |
 | 🤗 [`wiiiktor/chopper_demo` (dataset)](https://huggingface.co/datasets/wiiiktor/chopper_demo) | all training data: dataset A (`benchmark_chains/`), dataset B (`wikipedia_chains/`), the rerank set (`rerank_set/`), the final mix (`final_mix/`) and the Polish rows (`polish/`) |
 | `operator-for-llm-with-mmbert.py` | the full loop over **your documents** with the 🟧 universal (mmBERT) chopper and **any** Hugging Face causal LM you choose (`--model`): retrieve → chop → roll back → answer or search |
 | `scripts/operator_common.py` | the operator's building blocks: corpus chunking, retrieval, the session cache with rollback, the answer loop |
@@ -150,7 +215,8 @@ pip install -r requirements.txt
 python operator-for-llm-with-mmbert.py --docs my_docs/ --model <hf model id> \
        --ask "Who founded the company that distributed the film UHF?"
 
-# the integrated chopper (the MiniCPM3-4B slice) has no operator yet ⏳
+# the integrated chopper (Instella-MoE-16B-A3B): chops only, the full answer loop is ⏳
+python integrated/instella_chopper.py --question "Who founded the company that distributed the film UHF?" --passages my_passages.jsonl
 
 # without --ask: an interactive session; after each answer it prints how many tokens the session holds
 # and how many plain RAG would have added
@@ -936,6 +1002,8 @@ be much better than a rewired slice, at half its width. It needs a pretraining r
 
 ### A host with latent attention: MiniCPM3-4B
 
+*Our first integrated chopper, kept for reference. It is superseded by the [Instella-MoE chopper](#integrated-chopper-instella-moe-16b-a3b): on the same 400 test questions its chop F1 is .24, against .67.*
+
 MiniCPM3-4B uses **MLA** (multi-head latent attention): every head rebuilds its keys and values from one shared
 compressed vector per token, so the cache holds that latent, not per-head keys/values. A slice of a few heads
 therefore reads the **whole** conversation cache. Rewiring was checked in fp32: cached and uncached passes, rewired
@@ -978,7 +1046,8 @@ after the fact.
 |---|---|---|---|
 | mmBERT-base / -small | JHU CLSP | MIT | universal chopper |
 | Qwen3-4B, Qwen3-14B-AWQ | Qwen team, Alibaba | Apache 2.0 | fragment labels, follow-up questions, dataset B questions and filter; answer model in evaluations and in the demos (Qwen3-14B via OpenRouter) |
-| MiniCPM3-4B | OpenBMB / ModelBest | code Apache 2.0; weights [MiniCPM Model License](https://github.com/OpenBMB/MiniCPM/blob/main/MiniCPM%20Model%20License.md) | integrated chopper (20% slice) |
+| Instella-MoE-16B-A3B-Base | AMD (arXiv 2609.00791) | training code MIT; weights ResearchRAIL (research only) | integrated chopper (41% slice), answering model in its tests |
+| MiniCPM3-4B | OpenBMB / ModelBest | code Apache 2.0; weights [MiniCPM Model License](https://github.com/OpenBMB/MiniCPM/blob/main/MiniCPM%20Model%20License.md) | first integrated chopper (20% slice) |
 | Qwen3-Embedding-0.6B | Qwen team, Alibaba | Apache 2.0 | first-stage retrieval |
 | bge-reranker-v2-m3 | BAAI | Apache 2.0 | reranking |
 | Qwen3-Reranker-0.6B | Qwen team, Alibaba | Apache 2.0 | scoring pairs in the rerank dataset |
@@ -1011,7 +1080,9 @@ after the fact.
   must be **CC BY-SA 4.0** (share-alike). The Polish rows keep their sources' terms: PoQuAD CC BY 4.0, PolQA CC BY-SA 4.0; the Polish MuSiQue translations
   (2-hop evaluation set, multi-hop training set) are CC BY 4.0 like MuSiQue, with attribution to MuSiQue.
 - **Models:** follow their base models: MIT for the mmBERT choppers, the Polish ones included; Apache 2.0 for choppers on
-  the Polish bases (pl-ModernBERT-base, polish-roberta-base-8k) when they are released. The
+  the Polish bases (pl-ModernBERT-base, polish-roberta-base-8k) when they are released. The Instella integrated
+  chopper derives from Instella-MoE-16B-A3B-Base and follows AMD's **ResearchRAIL** licence: academic and research use
+  only, with its use restrictions (a copy is in the Hugging Face repo). The
   MiniCPM3 chopper derives from the MiniCPM3-4B weights and follows the [MiniCPM Model License](https://github.com/OpenBMB/MiniCPM/blob/main/MiniCPM%20Model%20License.md): free for
   academic research; commercial use is free after registering with OpenBMB / ModelBest (questionnaire linked from the
   [MiniCPM3-4B model card](https://huggingface.co/openbmb/MiniCPM3-4B)).
@@ -1036,6 +1107,11 @@ chop:
     {bases: [jhu-clsp/mmBERT-base, jhu-clsp/mmBERT-small], input: "Question: <q> [SEP] p1 [SEP] … p16", max_tokens: 8192,
      output: per-token p(KEEP), decode: {threshold: "chopper_config.json (base 0.5, small 0.8)", merge_gap_tokens: 5, min_run_tokens: 4}, operator: operator-for-llm-with-mmbert.py}
   integrated:  # a slice of the answering model itself
+    {base: amd/Instella-MoE-16B-A3B-Base, slice: "all 16 heads + shared expert per layer, no routed experts (936M, 41% of active)", lora_rank: 128, trainable: 119.1M,
+     reads: "question + passages, then passages again; KEEP from the second reading", round2: "question + 'Searching for: <sq>' + 'Already found: <chops>' -> keeps only the missing fact",
+     chop_f1_400_multihop: {passages_20: 0.669, passages_2_6: 0.752, round2: 0.689, old_chops_rekept: 0.028}, answers_correct_luna: {chops_20: 0.642, full_20: 0.508, chops_48: 0.648, full_48: 0.452},
+     ms_rtx3090_20_passages: 246, code: integrated/instella_chopper.py, weights: wiiiktor/chopper_instella, license: "ResearchRAIL (research only)"}
+  integrated_first_try:
     {base: openbmb/MiniCPM3-4B, frac: 0.2, kept_per_layer: {heads: 8, mlp_neurons: 960}, lora_rank: 32, trainable: 44.9M,
      reads: "host LATENT cache (whole conversation) + passages twice", keep_from: second_copy,
      read_ms_rtx3090: {as_trained: 437, compiled: 277}, status: "trained 1 epoch on 54k mixed; ties mmBERT-small", operator: "not yet"}
@@ -1054,7 +1130,8 @@ labels: {datasets_A_B: Qwen/Qwen3-14B-AWQ (saw the gold answer), final_mix: "hum
 hardware: {gpu: RTX 3090 24GB, cloud: none}
 weights_and_data:   # Hugging Face
   universal_chopper: {repo: wiiiktor/chopper_mmbert, folders: [mmbert-base/, mmbert-small/], trained_on: "base: 54k (A + B) then the 102,654-row final mix; small: 54k", files: ["encoder/", heads.safetensors, chopper_config.json]}
-  integrated_chopper: {repo: wiiiktor/chopper_minicpm3, files: [permutation.safetensors, chopper_lora.safetensors, keep_head.safetensors, keeper.pt, perms_minicpm3.pt], base: openbmb/MiniCPM3-4B (unmodified; permutation applied at load)}
+  integrated_chopper: {repo: wiiiktor/chopper_instella, files: [chopper_instella.safetensors, instella_chopper.py, LICENSE], base: amd/Instella-MoE-16B-A3B-Base (unmodified)}
+  integrated_first_try: {repo: wiiiktor/chopper_minicpm3, files: [permutation.safetensors, chopper_lora.safetensors, keep_head.safetensors, keeper.pt, perms_minicpm3.pt], base: openbmb/MiniCPM3-4B (unmodified; permutation applied at load)}
   datasets: {repo: wiiiktor/chopper_demo, type: dataset}
 key_results:
   answer_in_kept: {mmbert_base_final: [0.55, 0.85, 0.69], mmbert_small: [0.47, 0.81, 0.74], minicpm3_slice: [0.47, 0.80, 0.69]}   # MuSiQue, HotpotQA, TriviaQA
