@@ -51,7 +51,7 @@ Why it matters:
 
 ## Contents
 1. [How it works](#how-it-works)
-2. [Integrated chopper: Instella-MoE-16B-A3B](#integrated-chopper-instella-moe-16b-a3b) · the current integrated chopper
+2. [Integrated chopper: Instella-MoE-16B-A3B](#integrated-chopper-instella-moe-16b-a3b) · the current integrated chopper · [training it yourself](#training-it-yourself)
 3. [What is in this repository](#what-is-in-this-repository)
 4. [Quick start](#quick-start)
 5. [Datasets](#datasets)
@@ -179,11 +179,68 @@ round 2 of the chopper. Weights:
 | perfect notes minus one fact | 67.5% | 72.5% |
 
 The add-on still searches too rarely. With one fact missing, it writes SEARCH in only 52% of test rows (its search
-questions have word-F1 .78). A retrain that gives the SEARCH rows more weight is running.
+questions have word-F1 .78). A retrain that weights the SEARCH rows 2.86× (`--search-w 2.86`, which balances the two
+classes) wrote SEARCH in 57% of those rows but gave the same answers within noise (loop 67.2% vs 68.0%), so the released
+add-on is the first one.
 
 **Training.** The training set has 234,428 rows: 209,695 first-round rows and 24,733 round-2 rows. Training ran one
 epoch, 39,071 steps of 6 rows, on one RTX 5090 in about 17 h. Script:
 [`scripts/instella/self_chop.py`](../scripts/instella/self_chop.py).
+
+### Training it yourself
+
+Both models are trained by the scripts in [`scripts/instella/`](../scripts/instella/). Each loads the frozen
+Instella-MoE-16B-A3B-Base on the CPU (about 32 GB of RAM) and puts only what it trains, and what that needs, on the GPU.
+The commands below are the ones used for the released weights.
+
+**1. Data for the chopper.**
+
+| step | script | output |
+|---|---|---|
+| first-round rows: the 102,654-row final mix of the universal chopper plus every new question of the other English and mixed sets; test questions and their gold passages removed | `mkdata200.py` | `data200/train.jsonl` (209,695 rows), `hs.jsonl` (the 400 test rows) |
+| answer-or-search rows: the same questions with one gold step removed | `mk_decide.py` (`SRC=data200`) | `decide200/` |
+| round-2 rows: an earlier slice chops round 1; the target is every gold span not found yet | `mk_round2.py` (`R1=0`) | `r2full/train.jsonl` (24,733 rows), `hs2.jsonl` (400 round-2 test rows) |
+
+The two training files are concatenated and shuffled into one 234,428-row file.
+
+**2. The chopper** (LoRA r128 on all 16 heads and the shared expert, plus the KEEP head):
+
+```bash
+python scripts/instella/self_chop.py <instella dir> <data dir> run13 \
+  --idx idxall.pt --heads 16 --neurons 99999 --r 128 --lr 1.1e-4 --ckpt-from 6000 \
+  --hs2 <data dir>/hs2.jsonl --eval-every 2500
+```
+
+- One pass over the data, 6 rows a step, AdamW. LoRA lr 1.1e-4, KEEP-head lr 1e-3, warm-up 100 steps, linear decay
+  over the last 25%.
+- Loss: binary cross-entropy per token, 0.15 × kept tokens + 0.85 × the other tokens.
+- Half of the rows are cut to 2–6 passages at random, so the chopper sees short and long pools.
+- `--ckpt-from 6000` turns on gradient checkpointing for inputs of 6,000 tokens or more.
+- `--resume` continues after an interruption.
+- `idxall.pt` is the order of heads and neurons; with all of them in the slice, any order gives the same model. The
+  order used is stored in the released weights (`idx.{layer}.heads` / `.neurons`).
+- Peak memory is 17.5 GB, at 0.24 s a row on an RTX 5090.
+- Evaluations print chop F1 on the 400 test rows (20 passages and 2–6 passages) and on the round-2 test rows.
+
+**3. The answerer add-on, version 1 (released).**
+
+```bash
+python scripts/instella/mk_answerer.py decide200 answ          # 37,493 rows: 27,774 ANSWER / 9,719 SEARCH; 800 test rows
+python scripts/instella/ans_train.py <instella dir> answ ansrun  # defaults: --r 16 --lr 1e-4 --acc 8 --search-w 1.0
+R=128 ANSW=ansrun/answerer.pt python scripts/instella/loop_test.py <instella dir> ansdata.json slice.pt idxall.pt loopt 400
+```
+
+- The add-on is `alora.py`: LoRA r16 on the attention and the shared expert of the full model (213 matrices, 14.3M
+  parameters). The routed experts stay frozen.
+- Each row is `Notes: ... Question: ... Next:`, and the target is ` ANSWER` or ` SEARCH: <question>`. The loss is on the
+  target tokens only.
+- One row per forward pass, 8 rows per update, one pass over the data. The lr is flat, then anneals linearly over the
+  last 15%.
+- The evaluation reports how often it says ANSWER on complete notes and SEARCH when one fact is missing, plus the
+  word-F1 of the written search questions.
+- `loop_test.py` runs the whole loop (chop, decide, search, chop again, answer), and `loop_judge.py` grades it with
+  gpt-5.6-luna.
+- Version 1 trained on one rented RTX PRO 6000 in about 2.5 h. The v2 retrain differs only in `--search-w 2.86`.
 
 ---
 
@@ -197,7 +254,7 @@ Code lives here; weights and data live on Hugging Face (public): one model repo 
 | `scripts/chopper/` | `mm_train.py`: trains and evaluates the mmBERT chopper |
 | `scripts/rewire/` | the same steps for a host with grouped-query attention (Llama layout): `keeper_rewire.py`, `keeper_train.py`, `keeper_lib.py`. Kept for reference only: a slice of such a model reads just its own KV groups of the cache, which is why the integrated chopper uses latent attention (`scripts/mla/`) |
 | `integrated/instella_chopper.py` | 🟪 **the integrated chopper** on Instella-MoE-16B-A3B: `InstellaChopper().chop(question, passages)`, round 2 with `searching_for` / `already_found` |
-| `scripts/instella/` | its training and tests: `self_chop.py` (training + eval), `mkdata200.py`, `mk_round2.py` (data), `ans_*.py` (answer test), `mk_answerer.py`, `ans_train.py`, `alora.py` (the answerer add-on), `loop_*.py` (answer-or-search loop test) |
+| `scripts/instella/` | its training and tests: `self_chop.py` (training + eval), `mkdata200.py`, `mk_decide.py`, `mk_round2.py` (data), `ans_*.py` (answer test), `mk_answerer.py`, `ans_train.py`, `alora.py` (the answerer add-on), `loop_*.py` (answer-or-search loop test) |
 | `scripts/mla/` | the first integrated chopper, for a host with latent attention (MiniCPM3-4B): `mla_lib.py` (the model in plain PyTorch, with a latent cache), `mla_rewire.py`, `mla_keeper_train.py` (train / `--eval-only` / `--sweep`), `mla_speed.py` (merged and compiled read paths), `mla_check_fp32.py` |
 | `scripts/answer/` | training an answer-or-search LoRA for an answering model (`mm_qwen_answer.py`, any causal LM), forced follow-up questions, and the search loop |
 | `scripts/plots/` | training curves (`plot_curves.py`) and the HTML chart page (`curves_page.py`) |
