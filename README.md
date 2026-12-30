@@ -1,4 +1,4 @@
-<h1 align="center"><a href="https://leaderboard.mteb.org/tasks/WikipediaRerankingMultilingual">🏆 TOP-1 GLOBALLY → MTEB Wikipedia Reranking</a></h1>
+<h1 align="center"><a href="https://leaderboard.mteb.org/tasks/WikipediaRerankingMultilingual#:~:text=wiiiktor%2Fchopper%2D0.31B">🏆 TOP-1 GLOBALLY → MTEB Wikipedia Reranking</a></h1>
 
 <p align="center">
   <a href="https://youtu.be/KMvmdXCEOJU"><img src="media/youtube_cover_v17.jpg" width="100%" alt="LLMs need a Chopper: watch the video"></a><br>
