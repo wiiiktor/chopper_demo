@@ -1,3 +1,5 @@
+<h1 align="center"><a href="https://leaderboard.mteb.org/tasks/WikipediaRerankingMultilingual">🏆 TOP-1 GLOBALLY → MTEB Wikipedia Reranking</a></h1>
+
 <p align="center">
   <a href="https://youtu.be/KMvmdXCEOJU"><img src="media/youtube_cover_v17.jpg" width="100%" alt="LLMs need a Chopper: watch the video"></a><br>
   <a href="#quick-start"><img src="media/choice_universal_v6.png" width="49%" alt="Option 1, universal chopper: a small separate model (mmBERT-base 0.31B or mmBERT-small 0.14B), text in and text out, works with any answering model. Links to the quick start."></a>
